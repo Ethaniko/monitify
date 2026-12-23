@@ -1,11 +1,32 @@
 {
-  "name": "monitify-cli",
+  "name": "monitify",
   "version": "0.1.0",
   "description": "Cron job run recorder and reporter CLI for monitify.",
   "author": "Ahmad Adeel <https://ahmadadeel.com>",
+  "homepage": "https://github.com/Ethaniko/monitify",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ethaniko/monitify.git",
+    "directory": "cli"
+  },
+  "bugs": {
+    "url": "https://github.com/Ethaniko/monitify/issues"
+  },
+  "keywords": [
+    "cron",
+    "crontab",
+    "monitoring",
+    "cli",
+    "devops",
+    "logging"
+  ],
+  "files": [
+    "bin",
+    "src"
+  ],
   "type": "module",
   "bin": {
-    "monitify": "./bin/monitify.js"
+    "monitify": "bin/monitify.js"
   },
   "engines": {
     "node": ">=24.0.0"
@@ -13,8 +34,5 @@
   "scripts": {
     "test": "node --test"
   },
-  "license": "MIT",
-  "dependencies": {
-    "24": "^0.0.0"
-  }
+  "license": "MIT"
 }
