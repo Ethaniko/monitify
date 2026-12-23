@@ -17,6 +17,8 @@ const state = {
   notice: null,
   authForm: { email: "", password: "", showPassword: false, busy: false, error: "" },
   lastUpdated: null,
+  showCreateJob: false,
+  createdJob: null,
 };
 
 function applyTheme(theme) {
@@ -63,8 +65,11 @@ function statusDot(status) {
         ? "Timeout"
         : status === "error"
           ? "Error"
-          : "Failed";
-  return `<span class="status ${esc(status)}"><span class="status-dot"></span>${label}</span>`;
+          : status === "pending"
+            ? "Pending"
+            : "Failed";
+  const cls = status === "pending" ? "muted" : status;
+  return `<span class="status ${esc(cls)}"><span class="status-dot"></span>${label}</span>`;
 }
 
 function brandMark() {
@@ -214,10 +219,62 @@ function renderAuth() {
   `;
 }
 
+function fmtRelative(iso) {
+  if (!iso) return "-";
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return "-";
+  const diffSec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (diffSec < 15) return "just now";
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const m = Math.floor(diffSec / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  return `${d}d ago`;
+}
+
+function renderActivityChart(daily) {
+  if (!Array.isArray(daily) || daily.length === 0) {
+    return `<div class="empty-state">No activity yet.</div>`;
+  }
+  const maxTotal = Math.max(1, ...daily.map((d) => Number(d.ok_runs || 0) + Number(d.failed_runs || 0)));
+
+  const bars = daily
+    .map((d) => {
+      const ok = Number(d.ok_runs || 0);
+      const fail = Number(d.failed_runs || 0);
+      const okPct = (ok / maxTotal) * 100;
+      const failPct = (fail / maxTotal) * 100;
+      const tip = `${d.label}: ${ok} passed, ${fail} failed`;
+      return `
+        <div class="bar-col" title="${esc(tip)}">
+          <div class="bar-track">
+            ${fail > 0 ? `<div class="bar-seg fail" style="height:${failPct}%"></div>` : ""}
+            ${ok > 0 ? `<div class="bar-seg ok" style="height:${okPct}%"></div>` : ""}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  const labels = daily
+    .map((d, idx) => {
+      const show = idx === 0 || idx === 4 || idx === 9 || idx === daily.length - 1;
+      return `<span>${show ? esc(d.label) : ""}</span>`;
+    })
+    .join("");
+
+  return `<div class="bar-chart">${bars}</div><div class="bar-labels">${labels}</div>`;
+}
+
 function renderOverview() {
-  const o = state.overview || { summary: {}, hosts: [], recentFailures: [] };
+  const o = state.overview || { summary: {}, hosts: [], recentFailures: [], recentRuns: [], daily: [] };
   const s = o.summary || {};
   const hosts = o.hosts || [];
+  const recentRuns = o.recentRuns || [];
+  const daily = o.daily || [];
+
   return `
     <div class="page-header">
       <div>
@@ -232,53 +289,79 @@ function renderOverview() {
 
     <div class="stats-grid">
       <div class="stat-card">
-        <div class="stat-label">Total runs</div>
+        <div class="stat-top">
+          <span class="stat-label">Total runs</span>
+          <span class="stat-icon">${ICONS.history}</span>
+        </div>
         <div class="stat-value">${esc(s.total_runs ?? 0)}</div>
         <div class="stat-meta">${esc(s.total_jobs ?? 0)} active job${s.total_jobs === 1 ? "" : "s"}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Success rate</div>
+        <div class="stat-top">
+          <span class="stat-label">Success rate</span>
+          <span class="stat-icon">${ICONS.overview}</span>
+        </div>
         <div class="stat-value ${Number(s.failed_runs) > 0 ? "" : "ok"}">${esc(s.success_rate ?? 100)}%</div>
         <div class="stat-meta">${esc(s.ok_runs ?? 0)} passed</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Failures</div>
+        <div class="stat-top">
+          <span class="stat-label">Failures</span>
+          <span class="stat-icon">${ICONS.audit}</span>
+        </div>
         <div class="stat-value ${Number(s.failed_runs) > 0 ? "fail" : ""}">${esc(s.failed_runs ?? 0)}</div>
         <div class="stat-meta">last 30 days</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Avg duration</div>
+        <div class="stat-top">
+          <span class="stat-label">Avg duration</span>
+          <span class="stat-icon">${ICONS.jobs}</span>
+        </div>
         <div class="stat-value">${fmtDuration(s.avg_duration_ms ?? 0)}</div>
         <div class="stat-meta">${esc(s.total_hosts ?? 0)} host${s.total_hosts === 1 ? "" : "s"}</div>
       </div>
     </div>
 
+    <div class="chart-card">
+      <div class="card-header">
+        <h2>Run activity (14 days)</h2>
+        <div class="chart-legend">
+          <span class="legend-item"><span class="legend-swatch ok"></span>Passed</span>
+          <span class="legend-item"><span class="legend-swatch fail"></span>Failed</span>
+        </div>
+      </div>
+      ${renderActivityChart(daily)}
+    </div>
+
     <div class="overview-split">
       <div class="card">
         <div class="card-header">
-          <h2>Recent failures</h2>
-          <button class="btn sm" data-nav="history">View history</button>
+          <h2>Recent runs</h2>
+          <button class="btn sm" data-nav="history">View all</button>
         </div>
         <div class="table-wrap">
-          ${o.recentFailures?.length ? `
+          ${recentRuns.length ? `
             <table>
               <thead>
-                <tr><th>Time</th><th>Status</th><th>Job</th><th>Host</th><th>Duration</th><th>Detail</th></tr>
+                <tr><th>Time</th><th>Status</th><th>Job</th><th>Host</th><th>Duration</th><th>Output</th></tr>
               </thead>
               <tbody>
-                ${o.recentFailures.map((r) => `
-                  <tr class="clickable" data-run-id="${esc(r.run_id)}">
-                    <td class="mono tabular">${esc(fmtDate(r.started_at))}</td>
-                    <td>${statusDot(r.status)}</td>
-                    <td><strong>${esc(r.job)}</strong></td>
-                    <td class="mono">${esc(r.hostname)}</td>
-                    <td class="mono tabular">${fmtDuration(r.duration_ms)}</td>
-                    <td class="mono" style="color:var(--fail);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.detail || `exit ${r.exit_code}`)}</td>
-                  </tr>
-                `).join("")}
+                ${recentRuns.map((r) => {
+                  const detail = (r.detail || "").trim().split("\n")[0] || (r.status === "ok" ? "" : `exit ${r.exit_code}`);
+                  return `
+                    <tr class="clickable" data-run-id="${esc(r.run_id)}">
+                      <td class="mono tabular" title="${esc(fmtDate(r.started_at))}">${esc(fmtRelative(r.started_at))}</td>
+                      <td>${statusDot(r.status)}</td>
+                      <td><strong>${esc(r.job)}</strong></td>
+                      <td class="mono">${esc(r.hostname)}</td>
+                      <td class="mono tabular">${fmtDuration(r.duration_ms)}</td>
+                      <td class="mono" style="color:${r.status === "ok" ? "var(--text-secondary)" : "var(--fail)"};max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(detail)}</td>
+                    </tr>
+                  `;
+                }).join("")}
               </tbody>
             </table>
-          ` : `<div class="empty-state">No failures recorded in the last 30 days.</div>`}
+          ` : `<div class="empty-state">No runs recorded yet. Connect a server to start monitoring.</div>`}
         </div>
       </div>
 
@@ -289,12 +372,19 @@ function renderOverview() {
         </div>
         ${hosts.length ? `
           <div class="host-list">
-            ${hosts.map((host) => `
-              <div class="host-row">
-                <span class="mono">${esc(host)}</span>
-                <span class="status ok"><span class="status-dot"></span>Reporting</span>
-              </div>
-            `).join("")}
+            ${hosts.map((h) => {
+              const name = typeof h === "string" ? h : h.hostname;
+              const meta = typeof h === "string" ? "" : `${h.total_runs} run${h.total_runs === 1 ? "" : "s"} · ${h.failed_runs} failed · ${fmtRelative(h.last_seen)}`;
+              return `
+                <div class="host-row">
+                  <div class="host-info">
+                    <span class="mono"><strong>${esc(name)}</strong></span>
+                    ${meta ? `<span class="host-sub">${esc(meta)}</span>` : ""}
+                  </div>
+                  <span class="status ok"><span class="status-dot"></span>Reporting</span>
+                </div>
+              `;
+            }).join("")}
           </div>
         ` : `<div class="empty-state">No hosts reporting yet.</div>`}
       </div>
@@ -303,32 +393,62 @@ function renderOverview() {
 }
 
 function renderJobs() {
+  const created = state.createdJob;
+  const snippetCmd = created
+    ? `monitify run --job ${created.name} -- ${created.command || "./your-script.sh"}`
+    : "";
+  const snippetCron = created && created.schedule ? `${created.schedule} ${snippetCmd}` : "";
+
   return `
     <div class="page-header">
       <div>
         <h1>Jobs</h1>
-        <p>Grouped summary of every job reporting to this panel</p>
+        <p>Create jobs here or let them appear automatically on first run</p>
       </div>
-      <button class="btn" id="refresh-btn">Refresh</button>
+      <div class="row">
+        <button class="btn" id="refresh-btn">Refresh</button>
+        <button class="btn primary" id="open-create-job-btn">New job</button>
+      </div>
     </div>
+
+    ${created ? `
+      <div class="card">
+        <div class="card-header">
+          <h2>Job "${esc(created.name)}" created</h2>
+          <button class="btn sm" id="dismiss-created-job-btn">Dismiss</button>
+        </div>
+        <div class="card-body">
+          <p style="margin:0 0 10px;color:var(--text-secondary);font-size:13px;">Run this on your server${created.schedule ? " or add it to crontab" : ""}:</p>
+          <div class="code-wrap">
+            <pre class="code-block" id="created-job-cmd">${esc(snippetCron || snippetCmd)}</pre>
+            <button type="button" class="btn sm copy-btn" data-copy-target="created-job-cmd">Copy</button>
+          </div>
+        </div>
+      </div>
+    ` : ""}
+
     <div class="card">
       <div class="table-wrap">
         ${state.jobs.length ? `
           <table>
             <thead>
-              <tr><th>Job</th><th>Last status</th><th>Host</th><th>Last run</th><th>Runs</th><th>Failed</th><th>Avg duration</th><th></th></tr>
+              <tr><th>Job</th><th>Last status</th><th>Schedule</th><th>Host</th><th>Last run</th><th>Runs</th><th>Failed</th><th>Avg duration</th><th></th></tr>
             </thead>
             <tbody>
               ${state.jobs.map((j) => `
                 <tr>
-                  <td><strong>${esc(j.job)}</strong></td>
+                  <td>
+                    <strong>${esc(j.job)}</strong>
+                    ${j.description ? `<div style="font-size:12px;color:var(--text-muted);">${esc(j.description)}</div>` : ""}
+                  </td>
                   <td>${statusDot(j.last_status)}</td>
-                  <td class="mono">${esc(j.hostname)}</td>
-                  <td class="mono tabular">${esc(fmtDate(j.last_started_at))}</td>
+                  <td class="mono">${esc(j.schedule || "-")}</td>
+                  <td class="mono">${esc(j.hostname || "-")}</td>
+                  <td class="mono tabular">${j.last_started_at ? esc(fmtDate(j.last_started_at)) : "-"}</td>
                   <td class="tabular">${esc(j.total_runs)}</td>
                   <td class="tabular" style="color:${j.failed_runs > 0 ? "var(--fail)" : "inherit"}">${esc(j.failed_runs)}</td>
-                  <td class="mono tabular">${fmtDuration(j.avg_duration_ms)}</td>
-                  <td style="text-align:right;">
+                  <td class="mono tabular">${j.total_runs > 0 ? fmtDuration(j.avg_duration_ms) : "-"}</td>
+                  <td style="text-align:right;white-space:nowrap;">
                     <button class="btn sm" data-filter-job="${esc(j.job)}">History</button>
                     <button class="btn sm danger" data-delete-job="${esc(j.job)}">Delete</button>
                   </td>
@@ -336,7 +456,44 @@ function renderJobs() {
               `).join("")}
             </tbody>
           </table>
-        ` : `<div class="empty-state">No jobs yet. Create an API key and run <code>monitify connect</code> on your server.</div>`}
+        ` : `<div class="empty-state">No jobs yet. Click <strong>New job</strong> to create one.</div>`}
+      </div>
+    </div>
+  `;
+}
+
+function renderCreateJobModal() {
+  if (!state.showCreateJob) return "";
+  return `
+    <div class="modal-backdrop" id="create-job-backdrop">
+      <div class="modal" role="dialog" aria-modal="true" style="max-width:500px;">
+        <div class="modal-header">
+          <h3>Create job</h3>
+          <button class="btn sm" id="close-create-job-btn">Close</button>
+        </div>
+        <form id="create-job-form" class="modal-body">
+          <div class="field">
+            <label for="job-name">Job name</label>
+            <input id="job-name" name="name" type="text" required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}" placeholder="backup-db" />
+            <div class="field-hint">Letters, numbers, hyphens, and underscores only.</div>
+          </div>
+          <div class="field">
+            <label for="job-command">Command (optional)</label>
+            <input id="job-command" name="command" type="text" placeholder="/opt/scripts/backup.sh" />
+          </div>
+          <div class="field">
+            <label for="job-schedule">Cron schedule (optional)</label>
+            <input id="job-schedule" name="schedule" type="text" placeholder="0 2 * * *" />
+          </div>
+          <div class="field">
+            <label for="job-description">Description (optional)</label>
+            <input id="job-description" name="description" type="text" placeholder="Nightly Postgres dump" />
+          </div>
+          <div class="row" style="justify-content:flex-end;">
+            <button type="button" class="btn" id="cancel-create-job-btn">Cancel</button>
+            <button type="submit" class="btn primary">Create job</button>
+          </div>
+        </form>
       </div>
     </div>
   `;
@@ -654,11 +811,19 @@ function render() {
           `).join("")}
         </nav>
         <div class="sidebar-footer">
-          <button type="button" class="btn sm" id="quick-theme-btn">
-            ${state.theme === "dark" ? "Switch to Light" : "Switch to Dark"}
-          </button>
-          <div class="user-email" title="${esc(state.user.email)}">${esc(state.user.email)}</div>
-          <button type="button" class="btn sm" id="logout-btn">Sign out</button>
+          <div class="user-card">
+            <span class="user-avatar">${esc((state.user.email || "U")[0].toUpperCase())}</span>
+            <div class="user-meta">
+              <div class="user-email" title="${esc(state.user.email)}">${esc(state.user.email)}</div>
+              <div class="user-role">${esc(state.user.role || "admin")}</div>
+            </div>
+          </div>
+          <div class="footer-actions">
+            <button type="button" class="footer-btn" id="quick-theme-btn">
+              ${state.theme === "dark" ? "Light" : "Dark"}
+            </button>
+            <button type="button" class="footer-btn" id="logout-btn">Sign out</button>
+          </div>
           <div class="dev-credit">Dev: <a href="https://ahmadadeel.com" target="_blank" rel="noreferrer">ahmadadeel.com</a></div>
         </div>
       </aside>
@@ -668,6 +833,7 @@ function render() {
       </main>
     </div>
     ${renderRunModal()}
+    ${renderCreateJobModal()}
   `;
 
   bindAppEvents();
@@ -802,6 +968,54 @@ function bindAppEvents() {
     if (e.target.id === "run-modal-backdrop") {
       state.selectedRun = null;
       render();
+    }
+  });
+
+  document.getElementById("open-create-job-btn")?.addEventListener("click", () => {
+    state.showCreateJob = true;
+    render();
+    document.getElementById("job-name")?.focus();
+  });
+
+  document.getElementById("close-create-job-btn")?.addEventListener("click", () => {
+    state.showCreateJob = false;
+    render();
+  });
+
+  document.getElementById("cancel-create-job-btn")?.addEventListener("click", () => {
+    state.showCreateJob = false;
+    render();
+  });
+
+  document.getElementById("create-job-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "create-job-backdrop") {
+      state.showCreateJob = false;
+      render();
+    }
+  });
+
+  document.getElementById("dismiss-created-job-btn")?.addEventListener("click", () => {
+    state.createdJob = null;
+    render();
+  });
+
+  document.getElementById("create-job-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const payload = {
+      name: String(fd.get("name") || "").trim(),
+      command: String(fd.get("command") || "").trim() || null,
+      schedule: String(fd.get("schedule") || "").trim() || null,
+      description: String(fd.get("description") || "").trim() || null,
+    };
+    try {
+      const data = await api("/api/v1/jobs", { method: "POST", body: payload });
+      state.showCreateJob = false;
+      state.createdJob = data.job;
+      setNotice("ok", `Created job "${data.job.name}".`);
+      await loadPageData("jobs");
+    } catch (err) {
+      setNotice("error", err.message);
     }
   });
 
