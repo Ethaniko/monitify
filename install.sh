@@ -5,20 +5,42 @@ REPO_URL="https://github.com/Ethaniko/monitify.git"
 INSTALL_DIR="/usr/local/lib/monitify"
 BIN_LINK="/usr/local/bin/monitify"
 
-if ! command -v node >/dev/null 2>&1; then
-  echo "Error: Node.js >= 24 is required. Install Node 24 first: https://nodejs.org" >&2
-  exit 1
-fi
+need_node24() {
+  if ! command -v node >/dev/null 2>&1; then
+    return 0
+  fi
+  major="$(node -p "process.versions.node.split('.')[0]" 2>/dev/null || echo 0)"
+  [ "$major" -lt 24 ]
+}
 
-NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]")"
-if [ "$NODE_MAJOR" -lt 24 ]; then
-  echo "Error: Node.js >= 24 is required (found $(node -v))." >&2
-  exit 1
+install_node24() {
+  if [ "$(id -u)" -ne 0 ]; then
+    echo "Error: Node.js >= 24 is required. Re-run with sudo or install Node 24 first." >&2
+    exit 1
+  fi
+  if command -v apt-get >/dev/null 2>&1; then
+    echo "Installing Node.js 24..."
+    apt-get update -qq
+    apt-get install -y -qq curl ca-certificates gnupg
+    curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
+    apt-get install -y -qq nodejs
+  else
+    echo "Error: Node.js >= 24 is required (automatic install supports Debian/Ubuntu apt-get)." >&2
+    exit 1
+  fi
+}
+
+if need_node24; then
+  install_node24
 fi
 
 if ! command -v git >/dev/null 2>&1; then
-  echo "Error: git is required to install monitify." >&2
-  exit 1
+  if [ "$(id -u)" -eq 0 ] && command -v apt-get >/dev/null 2>&1; then
+    apt-get install -y -qq git
+  else
+    echo "Error: git is required to install monitify." >&2
+    exit 1
+  fi
 fi
 
 TMP_DIR="$(mktemp -d)"
@@ -36,5 +58,5 @@ chmod 0755 "$INSTALL_DIR/bin/monitify.js"
 
 ln -sf "$INSTALL_DIR/bin/monitify.js" "$BIN_LINK"
 
-echo "Installed monitify v$("$BIN_LINK" --version) to $BIN_LINK"
+echo "Installed monitify v$("$BIN_LINK" --version) to $BIN_LINK (using node $(node -v))"
 echo "Run: monitify help"
