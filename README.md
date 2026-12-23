@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo-banner.svg" alt="monitify — cron job run recorder" width="520" />
+</p>
+
 # Monitify
 
 Run recorder and reporter for cron jobs.
