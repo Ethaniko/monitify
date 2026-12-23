@@ -19,6 +19,7 @@ const state = {
   lastUpdated: null,
   showCreateJob: false,
   createdJob: null,
+  domainStatus: null,
 };
 
 function applyTheme(theme) {
@@ -87,6 +88,7 @@ const ICONS = {
   keys: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 19 4m-3 3 3 3"/></svg>`,
   audit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`,
   settings: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  docs: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
 };
 
 async function api(url, options = {}) {
@@ -698,15 +700,21 @@ function renderSettings() {
 
         <div class="field">
           <label for="custom_domain">Custom domain</label>
-          <input id="custom_domain" name="custom_domain" type="text" value="${esc(s.custom_domain || "")}" placeholder="monitify.yourdomain.com" />
-          <div class="field-hint">Point an A/AAAA or CNAME record to this server, then proxy HTTPS to port 3000.</div>
-          <div class="code-wrap" style="margin-top:10px;">
-            <pre class="code-block" id="caddy-snippet"># Example Caddyfile
-${esc(domainExample)} {
-    reverse_proxy localhost:3000
-}</pre>
-            <button type="button" class="btn sm copy-btn" data-copy-target="caddy-snippet">Copy</button>
+          <div class="row">
+            <input id="custom_domain" name="custom_domain" type="text" value="${esc(s.custom_domain || "")}" placeholder="monitify.yourdomain.com" />
+            <button type="button" class="btn" id="check-domain-btn">Check DNS</button>
           </div>
+          ${state.domainStatus ? `
+            <div class="field-hint" style="color:${state.domainStatus.resolved ? "var(--ok)" : "var(--warn)"};">
+              ${state.domainStatus.configured
+                ? state.domainStatus.resolved
+                  ? `DNS active (${esc(state.domainStatus.records.join(", "))})`
+                  : `No DNS records found yet for ${esc(state.domainStatus.domain)}`
+                : "Save a domain first to verify DNS."}
+            </div>
+          ` : `
+            <div class="field-hint">Point an A record to your server IP. HTTPS is provisioned automatically once saved.</div>
+          `}
         </div>
 
         <div class="field">
@@ -809,6 +817,7 @@ function render() {
           ${systemNav.map(([id, label]) => `
             <button type="button" class="nav-btn ${state.page === id ? "active" : ""}" data-nav="${id}">${ICONS[id] || ""}<span>${label}</span></button>
           `).join("")}
+          <a href="https://ahmadadeel.com/docs/monitify/" target="_blank" rel="noreferrer" class="nav-btn" style="text-decoration:none;">${ICONS.docs}<span>Docs</span></a>
         </nav>
         <div class="sidebar-footer">
           <div class="user-card">
@@ -1102,6 +1111,15 @@ function bindAppEvents() {
         setNotice("error", "Could not copy to clipboard.");
       }
     });
+  });
+
+  document.getElementById("check-domain-btn")?.addEventListener("click", async () => {
+    try {
+      state.domainStatus = await api("/api/v1/settings/domain-status");
+      render();
+    } catch (err) {
+      setNotice("error", err.message);
+    }
   });
 
   document.getElementById("settings-form")?.addEventListener("submit", async (e) => {

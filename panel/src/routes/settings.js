@@ -1,3 +1,4 @@
+import dns from "node:dns/promises";
 import express from "express";
 import { requireSession } from "../auth.js";
 import { pool, recordAudit } from "../db.js";
@@ -109,6 +110,33 @@ router.patch("/", requireSession, async (req, res) => {
   });
 
   return res.json({ settings: rows[0] });
+});
+
+router.get("/domain-status", requireSession, async (_req, res) => {
+  const { rows } = await pool.query(
+    "SELECT custom_domain FROM workspace_settings WHERE id = 1 LIMIT 1"
+  );
+  const domain = rows[0]?.custom_domain || null;
+  if (!domain) {
+    return res.json({ configured: false, domain: null, resolved: false, records: [] });
+  }
+
+  let aRecords = [];
+  let cnameRecords = [];
+  try {
+    aRecords = await dns.resolve4(domain);
+  } catch {}
+  try {
+    cnameRecords = await dns.resolveCname(domain);
+  } catch {}
+
+  const records = [...aRecords, ...cnameRecords];
+  return res.json({
+    configured: true,
+    domain,
+    resolved: records.length > 0,
+    records,
+  });
 });
 
 router.get("/audit", requireSession, async (_req, res) => {

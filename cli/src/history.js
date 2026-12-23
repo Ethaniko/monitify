@@ -31,7 +31,10 @@ async function acquireLock(lockFile) {
         } catch {}
       };
     } catch (err) {
-      if (err?.code !== "EEXIST") throw err;
+      const retryable =
+        err?.code === "EEXIST" ||
+        (process.platform === "win32" && (err?.code === "EPERM" || err?.code === "EBUSY"));
+      if (!retryable) throw err;
 
       try {
         const stat = await fs.stat(lockFile);

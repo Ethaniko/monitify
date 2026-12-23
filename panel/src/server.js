@@ -51,6 +51,25 @@ app.get("/api/v1/health", async (_req, res) => {
   }
 });
 
+app.get("/api/v1/internal/domain-check", async (req, res) => {
+  const requested = String(req.query.domain || "").trim().toLowerCase();
+  if (!requested) {
+    return res.status(400).send("Missing domain");
+  }
+  try {
+    const { rows } = await pool.query(
+      "SELECT custom_domain FROM workspace_settings WHERE id = 1 LIMIT 1"
+    );
+    const saved = String(rows[0]?.custom_domain || "").trim().toLowerCase();
+    if (saved && requested === saved) {
+      return res.status(200).send("OK");
+    }
+    return res.status(403).send("Domain not allowed");
+  } catch {
+    return res.status(500).send("Error");
+  }
+});
+
 app.use("/api/v1/auth", authLimiter, authRouter);
 app.use("/api/v1/runs", runsRouter);
 app.use("/api/v1", jobsRouter);
