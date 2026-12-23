@@ -27,6 +27,7 @@ app.use(
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", "data:"],
         connectSrc: ["'self'"],
+        upgradeInsecureRequests: config.cookieSecure ? [] : null,
       },
     },
   })
