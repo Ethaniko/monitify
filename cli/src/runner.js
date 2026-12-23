@@ -25,9 +25,7 @@ function killProcessGroup(child, signal) {
     if (err?.code !== "ESRCH") {
       try {
         child.kill(signal);
-      } catch {
-        // Already gone
-      }
+      } catch {}
     }
   }
 }
@@ -72,7 +70,7 @@ export async function runCommand({
   const bin = shell ? command.join(" ") : command[0];
   const args = shell ? [] : command.slice(1);
 
-  const result = await new Promise((resolve) => {
+  await new Promise((resolve) => {
     let settled = false;
     let child;
 
@@ -95,7 +93,6 @@ export async function runCommand({
       settled = true;
       cleanupTimers();
       detachSignals();
-      // Ensure lingering pipe handles from backgrounded descendants cannot keep Node alive
       if (child?.stdout && !child.stdout.destroyed) child.stdout.destroy();
       if (child?.stderr && !child.stderr.destroyed) child.stderr.destroy();
       resolve();
@@ -234,8 +231,6 @@ export async function runCommand({
       finish();
     });
   });
-
-  void result;
 
   const endNs = process.hrtime.bigint();
   const durationMs = Math.max(0, Number((endNs - startNs) / 1_000_000n));

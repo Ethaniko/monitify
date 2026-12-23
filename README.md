@@ -26,8 +26,8 @@ Cron jobs run silently on your server at 2 AM. When they fail, you usually don't
 
 ## Status
 
-- **CLI (`cli/`)**: Built — zero runtime dependencies, Node 24+
-- **Web Panel + Postgres**: Planned next
+- **CLI (`cli/`)**: Built — zero runtime dependencies, Node 24+ (secret redaction, `--no-overlap`, `status`, `doctor`)
+- **Web Panel + Postgres (`panel/` + `docker-compose.yml`)**: Built — login/setup, overview, jobs, history log viewer, API keys, audit log, light/dark mode, custom domain setting, retention, failure webhooks
 
 ---
 
@@ -38,7 +38,23 @@ Cron jobs run silently on your server at 2 AM. When they fail, you usually don't
 
 ---
 
-## Quick Start
+## Docker Compose (Panel + Postgres)
+
+```bash
+cp .env.example .env
+# Edit POSTGRES_PASSWORD in .env
+docker compose up -d --build
+```
+
+Open `http://localhost:3000`:
+1. Complete the first-run admin setup screen (or set `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env`).
+2. Go to **API Keys** and create a key.
+3. Run the printed `monitify connect --url ... --token ...` command on your VPS.
+4. Go to **Settings** to toggle **Light / Dark mode**, set a **custom domain**, configure history retention, and add an alert webhook URL.
+
+---
+
+## Quick Start (CLI)
 
 From `cli/`:
 
@@ -76,6 +92,8 @@ monitify help
 | `monitify import [--dry-run] [--file <path>]` | Back up and wrap existing crontab jobs safely |
 | `monitify restore [--list] [--dry-run] [--yes]` | Show diff and restore a backed-up crontab |
 | `monitify flush` | Manually send queued offline runs to the panel |
+| `monitify status` | Show local state, panel URL, history size, and queue depth |
+| `monitify doctor` | Check Node version, directory/config permissions, and `crontab` |
 | `monitify help [command]` | Show general or per-command help |
 
 ### `monitify run`
@@ -91,6 +109,8 @@ Key options:
 - `--timeout <dur>` — Kill the **entire process group** after duration (`ms`, `s`, `m`, `h`, `d`); exits `124`
 - `--drain-ms <ms>` — Grace wait after exit before closing lingering pipes (default `250`) so backgrounded children can't hang the wrapper
 - `--max-output <bytes>` — Capture limit per stream (default `65536`, keeping **25% head + 75% tail**)
+- `--no-overlap` — Skip the run if a previous instance of the same job is still running
+- `--no-redact` — Disable automatic secret redaction (`Bearer`, `PASSWORD=...`, `API_KEY=...`, PEM keys)
 - `--no-queue` — Skip spooling failed remote sends to `~/.monitify/queue/`
 - `--quiet` / `--verbose` — Control `[monitify]` stderr messages
 

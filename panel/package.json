@@ -1,0 +1,22 @@
+{
+  "name": "monitify-panel",
+  "version": "0.1.0",
+  "description": "Web panel and ingestion API for monitify cron job recordings.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.1.0",
+    "pg": "^8.14.1"
+  },
+  "author": "Ahmad Adeel <https://ahmadadeel.com>",
+  "license": "MIT"
+}

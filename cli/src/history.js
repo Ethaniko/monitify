@@ -28,9 +28,7 @@ async function acquireLock(lockFile) {
       return async () => {
         try {
           await fs.unlink(lockFile);
-        } catch {
-          // Already removed
-        }
+        } catch {}
       };
     } catch (err) {
       if (err?.code !== "EEXIST") throw err;
@@ -106,9 +104,7 @@ export async function appendHistory(
 
     try {
       await fs.chmod(historyFile, FILE_MODE);
-    } catch {
-      // Ignore on filesystems that don't support POSIX chmod
-    }
+    } catch {}
 
     const stat = await fs.stat(historyFile);
     if (stat.size <= maxBytes) {
@@ -145,9 +141,7 @@ export async function readHistory(historyFile, { job = null, limit = 20 } = {}) 
       if (job && parsed.job !== job) continue;
       records.push(parsed);
       if (records.length >= limit) break;
-    } catch {
-      // Skip corrupted line safely
-    }
+    } catch {}
   }
   return records;
 }

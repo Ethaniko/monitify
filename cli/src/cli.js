@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline/promises";
@@ -13,7 +14,9 @@ import {
   writeSystemCrontab,
 } from "./crontab.js";
 import { appendHistory, readHistory } from "./history.js";
-import { flushQueue } from "./queue.js";
+import { acquireJobLock } from "./lock.js";
+import { listQueuedFiles, flushQueue } from "./queue.js";
+import { redactRecord } from "./redact.js";
 import { postRunRecord, reportRun } from "./reporters/http.js";
 import { runCommand } from "./runner.js";
 import { createStyler, formatDuration, maskToken, statusBadge, truncate } from "./ui.js";
@@ -44,6 +47,8 @@ ${s.bold("Options:")}
   ${s.cyan("--local-file <path>")}    Local history JSONL path override
   ${s.cyan("--config <path>")}        Config file path override
   ${s.cyan("--cwd <dir>")}            Working directory for the command
+  ${s.cyan("--no-overlap")}           Skip run if previous instance is still running
+  ${s.cyan("--no-redact")}            Disable automatic secret redaction in output
   ${s.cyan("--no-queue")}             Do not spool failed sends to disk
   ${s.cyan("--quiet")}                Suppress monitify warnings on stderr
   ${s.cyan("--verbose")}              Print monitify status messages on stderr
@@ -150,6 +155,8 @@ ${s.bold("Commands:")}
   ${s.cyan("import")}     Back up and wrap existing crontab jobs
   ${s.cyan("restore")}    Diff and restore a backed-up crontab
   ${s.cyan("flush")}      Manually send queued offline runs to the panel
+  ${s.cyan("status")}     Show local configuration, queue depth, and history size
+  ${s.cyan("doctor")}     Check Node version, permissions, and system dependencies
   ${s.cyan("help")}       Show help for all commands or one command
 
 ${s.bold("Quick Start:")}
@@ -221,6 +228,8 @@ async function handleRun(args) {
       "local-file": { type: "string" },
       config: { type: "string" },
       cwd: { type: "string" },
+      "no-overlap": { type: "boolean", default: false },
+      "no-redact": { type: "boolean", default: false },
       "no-queue": { type: "boolean", default: false },
       quiet: { type: "boolean", default: false },
       verbose: { type: "boolean", default: false },
@@ -256,16 +265,35 @@ async function handleRun(args) {
       ? (msg) => process.stderr.write(`${errStyle.dim("[monitify]")} ${msg}\n`)
       : () => {};
 
-  const { record, exitCode } = await runCommand({
-    job: values.job,
-    command,
-    shell: values.shell,
-    cwd: values.cwd || process.cwd(),
-    timeoutMs: config.timeoutMs,
-    drainMs: config.drainMs,
-    maxOutputBytes: config.maxOutputBytes,
-    cliVersion: CLI_VERSION,
-  });
+  let jobLock = null;
+  if (values["no-overlap"]) {
+    jobLock = await acquireJobLock(config.paths.locksDir, values.job);
+    if (!jobLock.acquired) {
+      onWarn(`Skipped "${values.job}" because another instance is still running (pid ${jobLock.pid ?? "unknown"}).`);
+      return 0;
+    }
+  }
+
+  let runResult;
+  try {
+    runResult = await runCommand({
+      job: values.job,
+      command,
+      shell: values.shell,
+      cwd: values.cwd || process.cwd(),
+      timeoutMs: config.timeoutMs,
+      drainMs: config.drainMs,
+      maxOutputBytes: config.maxOutputBytes,
+      cliVersion: CLI_VERSION,
+    });
+  } finally {
+    if (jobLock?.release) {
+      await jobLock.release();
+    }
+  }
+
+  const exitCode = runResult.exitCode;
+  const record = values["no-redact"] ? runResult.record : redactRecord(runResult.record);
 
   try {
     await appendHistory(config.localFile, record, {
@@ -622,6 +650,106 @@ async function handleHistory(args) {
   return 0;
 }
 
+async function handleStatus(args) {
+  const s = createStyler(process.stdout);
+  const { values } = parseArgs({
+    args,
+    options: { config: { type: "string" } },
+    strict: true,
+    allowPositionals: false,
+  });
+
+  const config = await loadConfig({ config: values.config });
+  const queued = await listQueuedFiles(config.paths.queueDir);
+  const backups = await listCrontabBackups(config.paths.backupsDir);
+  let historySize = 0;
+  let historyCount = 0;
+  try {
+    const stat = await fs.stat(config.localFile);
+    historySize = stat.size;
+    const raw = await fs.readFile(config.localFile, "utf8");
+    historyCount = raw.split("\n").filter((l) => l.length > 0).length;
+  } catch {
+    // No history yet
+  }
+
+  process.stdout.write(
+    `${s.bold("monitify status")}\n\n` +
+      `  ${s.dim("State dir")}  ${config.stateDir}\n` +
+      `  ${s.dim("Panel URL")}  ${config.url || "(not connected)"}\n` +
+      `  ${s.dim("API Token")}  ${maskToken(config.token)}\n` +
+      `  ${s.dim("History")}    ${historyCount} run(s), ${historySize} bytes\n` +
+      `  ${s.dim("Queue")}      ${queued.length} pending\n` +
+      `  ${s.dim("Backups")}    ${backups.length} crontab backup(s)\n`
+  );
+  return 0;
+}
+
+async function handleDoctor(args) {
+  const s = createStyler(process.stdout);
+  const { values } = parseArgs({
+    args,
+    options: { config: { type: "string" } },
+    strict: true,
+    allowPositionals: false,
+  });
+
+  const config = await loadConfig({ config: values.config });
+  const checks = [];
+
+  const nodeMajor = Number(process.versions.node.split(".")[0]);
+  checks.push({
+    ok: nodeMajor >= 24,
+    label: `Node.js version (${process.version})`,
+    hint: nodeMajor >= 24 ? "" : "Upgrade to Node 24+",
+  });
+
+  try {
+    const stat = await fs.stat(config.stateDir);
+    const mode = stat.mode & 0o777;
+    const ok = process.platform === "win32" || mode === 0o700;
+    checks.push({
+      ok,
+      label: `State directory permissions (${config.stateDir})`,
+      hint: ok ? "" : `Expected 0700, got 0${mode.toString(8)}`,
+    });
+  } catch {
+    checks.push({ ok: true, label: `State directory not created yet (${config.stateDir})`, hint: "" });
+  }
+
+  try {
+    const stat = await fs.stat(config.configFile);
+    const mode = stat.mode & 0o777;
+    const ok = process.platform === "win32" || mode === 0o600;
+    checks.push({
+      ok,
+      label: `Config permissions (${config.configFile})`,
+      hint: ok ? "" : `Expected 0600, got 0${mode.toString(8)}`,
+    });
+  } catch {
+    checks.push({ ok: true, label: "Config file not created yet (optional)", hint: "" });
+  }
+
+  if (process.platform !== "win32") {
+    const cronCheck = spawnSync("which", ["crontab"], { encoding: "utf8" });
+    checks.push({
+      ok: cronCheck.status === 0,
+      label: "crontab binary available",
+      hint: cronCheck.status === 0 ? "" : "Install cron package",
+    });
+  }
+
+  let hasFailure = false;
+  process.stdout.write(`${s.bold("monitify doctor")}\n\n`);
+  for (const c of checks) {
+    if (!c.ok) hasFailure = true;
+    const icon = c.ok ? s.green("✔") : s.red("✖");
+    const extra = c.hint ? ` ${s.dim(`— ${c.hint}`)}` : "";
+    process.stdout.write(`  ${icon} ${c.label}${extra}\n`);
+  }
+  return hasFailure ? 1 : 0;
+}
+
 export async function main(argv) {
   if (argv.length === 0 || argv[0] === "-h" || argv[0] === "--help") {
     printHelp();
@@ -647,6 +775,10 @@ export async function main(argv) {
         return await handleFlush(rest);
       case "history":
         return await handleHistory(rest);
+      case "status":
+        return await handleStatus(rest);
+      case "doctor":
+        return await handleDoctor(rest);
       case "help":
         printHelp(rest[0] || null);
         return 0;

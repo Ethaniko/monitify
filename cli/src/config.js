@@ -29,6 +29,7 @@ export function getPaths(stateDir = getStateDir()) {
     historyLockFile: path.join(stateDir, "runs.jsonl.lock"),
     queueDir: path.join(stateDir, "queue"),
     backupsDir: path.join(stateDir, "backups"),
+    locksDir: path.join(stateDir, "locks"),
   };
 }
 
@@ -36,9 +37,7 @@ export async function ensureSecureDir(dirPath) {
   await fs.mkdir(dirPath, { recursive: true, mode: DIR_MODE });
   try {
     await fs.chmod(dirPath, DIR_MODE);
-  } catch {
-    // Ignore on filesystems that don't support POSIX chmod
-  }
+  } catch {}
 }
 
 export async function writeSecureFile(filePath, content) {
@@ -47,15 +46,11 @@ export async function writeSecureFile(filePath, content) {
   await fs.writeFile(tmpPath, content, { encoding: "utf8", mode: FILE_MODE });
   try {
     await fs.chmod(tmpPath, FILE_MODE);
-  } catch {
-    // Ignore on filesystems that don't support POSIX chmod
-  }
+  } catch {}
   await fs.rename(tmpPath, filePath);
   try {
     await fs.chmod(filePath, FILE_MODE);
-  } catch {
-    // Ignore on filesystems that don't support POSIX chmod
-  }
+  } catch {}
 }
 
 function parsePositiveInt(value, label) {
