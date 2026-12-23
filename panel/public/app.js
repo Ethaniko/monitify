@@ -15,6 +15,8 @@ const state = {
   filters: { q: "", status: "", job: "", hostname: "" },
   selectedRun: null,
   notice: null,
+  authForm: { email: "", password: "", showPassword: false, busy: false, error: "" },
+  lastUpdated: null,
 };
 
 function applyTheme(theme) {
@@ -146,6 +148,7 @@ async function loadPageData(page = state.page) {
       setNotice("error", err.message);
     }
   }
+  state.lastUpdated = new Date();
   render();
 }
 
@@ -174,6 +177,7 @@ async function bootstrap() {
 
 function renderAuth() {
   const isSetup = state.needsSetup;
+  const f = state.authForm;
   return `
     <div class="auth-shell">
       <div class="auth-card">
@@ -182,20 +186,27 @@ function renderAuth() {
           <span>monitify</span>
         </div>
         <h1>${isSetup ? "Create admin account" : "Sign in"}</h1>
-        <p>${isSetup ? "First-run setup for your monitify workspace." : "View cron job runs, logs, and settings."}</p>
-        ${state.notice ? `<div class="notice ${esc(state.notice.type)}">${esc(state.notice.text)}</div>` : ""}
+        <p>${isSetup ? "First-run setup for your monitify workspace" : "Monitor cron job runs, logs, and settings"}</p>
+        <div id="auth-error-slot">
+          ${f.error ? `<div class="notice error">${esc(f.error)}</div>` : ""}
+        </div>
         <form id="auth-form">
           <div class="field">
             <label for="email">Email</label>
-            <input id="email" type="email" required placeholder="admin@example.com" autocomplete="email" />
+            <input id="email" name="email" type="email" required value="${esc(f.email)}" placeholder="admin@example.com" autocomplete="email" />
           </div>
           <div class="field">
             <label for="password">Password</label>
-            <input id="password" type="password" required minlength="${isSetup ? 8 : 1}" placeholder="••••••••" autocomplete="${isSetup ? "new-password" : "current-password"}" />
+            <div class="password-wrap">
+              <input id="password" name="password" type="${f.showPassword ? "text" : "password"}" required minlength="${isSetup ? 8 : 1}" value="${esc(f.password)}" placeholder="Password" autocomplete="${isSetup ? "new-password" : "current-password"}" />
+              <button type="button" class="password-toggle" id="toggle-password-btn">${f.showPassword ? "Hide" : "Show"}</button>
+            </div>
           </div>
-          <button type="submit" class="btn primary full">${isSetup ? "Create account" : "Sign in"}</button>
+          <button type="submit" class="btn primary full" id="auth-submit-btn" ${f.busy ? "disabled" : ""}>
+            ${f.busy ? (isSetup ? "Creating account…" : "Signing in…") : (isSetup ? "Create account" : "Sign in")}
+          </button>
         </form>
-        <div class="dev-credit" style="text-align:center;margin-top:18px;">
+        <div class="dev-credit" style="text-align:center;margin-top:20px;">
           Developer: <a href="https://ahmadadeel.com" target="_blank" rel="noreferrer">ahmadadeel.com</a>
         </div>
       </div>
@@ -204,61 +215,88 @@ function renderAuth() {
 }
 
 function renderOverview() {
-  const o = state.overview || { summary: {}, recentFailures: [] };
+  const o = state.overview || { summary: {}, hosts: [], recentFailures: [] };
   const s = o.summary || {};
+  const hosts = o.hosts || [];
   return `
     <div class="page-header">
       <div>
         <h1>Overview</h1>
         <p>Last 30 days across all connected servers</p>
       </div>
-      <button class="btn" id="refresh-btn">Refresh</button>
+      <div class="row">
+        ${state.lastUpdated ? `<span class="topbar-meta">Updated ${esc(state.lastUpdated.toLocaleTimeString())}</span>` : ""}
+        <button class="btn" id="refresh-btn">Refresh</button>
+      </div>
     </div>
 
     <div class="stats-grid">
       <div class="stat-card">
         <div class="stat-label">Total runs</div>
         <div class="stat-value">${esc(s.total_runs ?? 0)}</div>
+        <div class="stat-meta">${esc(s.total_jobs ?? 0)} active job${s.total_jobs === 1 ? "" : "s"}</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Success rate</div>
         <div class="stat-value ${Number(s.failed_runs) > 0 ? "" : "ok"}">${esc(s.success_rate ?? 100)}%</div>
+        <div class="stat-meta">${esc(s.ok_runs ?? 0)} passed</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Failures</div>
         <div class="stat-value ${Number(s.failed_runs) > 0 ? "fail" : ""}">${esc(s.failed_runs ?? 0)}</div>
+        <div class="stat-meta">last 30 days</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Avg duration</div>
         <div class="stat-value">${fmtDuration(s.avg_duration_ms ?? 0)}</div>
+        <div class="stat-meta">${esc(s.total_hosts ?? 0)} host${s.total_hosts === 1 ? "" : "s"}</div>
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-header">
-        <h2>Recent failures</h2>
-        <button class="btn sm" data-nav="history">View all history</button>
+    <div class="overview-split">
+      <div class="card">
+        <div class="card-header">
+          <h2>Recent failures</h2>
+          <button class="btn sm" data-nav="history">View history</button>
+        </div>
+        <div class="table-wrap">
+          ${o.recentFailures?.length ? `
+            <table>
+              <thead>
+                <tr><th>Time</th><th>Status</th><th>Job</th><th>Host</th><th>Duration</th><th>Detail</th></tr>
+              </thead>
+              <tbody>
+                ${o.recentFailures.map((r) => `
+                  <tr class="clickable" data-run-id="${esc(r.run_id)}">
+                    <td class="mono tabular">${esc(fmtDate(r.started_at))}</td>
+                    <td>${statusDot(r.status)}</td>
+                    <td><strong>${esc(r.job)}</strong></td>
+                    <td class="mono">${esc(r.hostname)}</td>
+                    <td class="mono tabular">${fmtDuration(r.duration_ms)}</td>
+                    <td class="mono" style="color:var(--fail);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.detail || `exit ${r.exit_code}`)}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          ` : `<div class="empty-state">No failures recorded in the last 30 days.</div>`}
+        </div>
       </div>
-      <div class="table-wrap">
-        ${o.recentFailures?.length ? `
-          <table>
-            <thead>
-              <tr><th>Time</th><th>Status</th><th>Job</th><th>Host</th><th>Duration</th><th>Detail</th></tr>
-            </thead>
-            <tbody>
-              ${o.recentFailures.map((r) => `
-                <tr class="clickable" data-run-id="${esc(r.run_id)}">
-                  <td class="mono">${esc(fmtDate(r.started_at))}</td>
-                  <td>${statusDot(r.status)}</td>
-                  <td><strong>${esc(r.job)}</strong></td>
-                  <td class="mono">${esc(r.hostname)}</td>
-                  <td class="mono tabular">${fmtDuration(r.duration_ms)}</td>
-                  <td class="mono" style="color:var(--fail);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.detail || `exit ${r.exit_code}`)}</td>
-                </tr>
-              `).join("")}
-            </tbody>
-          </table>
-        ` : `<div class="empty-state">No failures recorded in the last 30 days.</div>`}
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Connected hosts</h2>
+          <button class="btn sm" data-nav="keys">API keys</button>
+        </div>
+        ${hosts.length ? `
+          <div class="host-list">
+            ${hosts.map((host) => `
+              <div class="host-row">
+                <span class="mono">${esc(host)}</span>
+                <span class="status ok"><span class="status-dot"></span>Reporting</span>
+              </div>
+            `).join("")}
+          </div>
+        ` : `<div class="empty-state">No hosts reporting yet.</div>`}
       </div>
     </div>
   `;
@@ -380,8 +418,11 @@ function renderKeys() {
           <button class="btn sm" id="dismiss-token-btn">Dismiss</button>
         </div>
         <div class="card-body">
-          <p style="margin:0 0 10px;color:var(--text-muted);font-size:13px;">Run this on your VPS to connect:</p>
-          <pre class="code-block">monitify connect --url ${esc(baseUrl)} --token ${esc(state.newToken)}</pre>
+          <p style="margin:0 0 10px;color:var(--text-secondary);font-size:13px;">Run this on your server to connect:</p>
+          <div class="code-wrap">
+            <pre class="code-block" id="connect-cmd">monitify connect --url ${esc(baseUrl)} --token ${esc(state.newToken)}</pre>
+            <button type="button" class="btn sm copy-btn" data-copy-target="connect-cmd">Copy</button>
+          </div>
         </div>
       </div>
     ` : ""}
@@ -502,10 +543,13 @@ function renderSettings() {
           <label for="custom_domain">Custom domain</label>
           <input id="custom_domain" name="custom_domain" type="text" value="${esc(s.custom_domain || "")}" placeholder="monitify.yourdomain.com" />
           <div class="field-hint">Point an A/AAAA or CNAME record to this server, then proxy HTTPS to port 3000.</div>
-          <pre class="code-block" style="margin-top:10px;"># Example Caddyfile
+          <div class="code-wrap" style="margin-top:10px;">
+            <pre class="code-block" id="caddy-snippet"># Example Caddyfile
 ${esc(domainExample)} {
     reverse_proxy localhost:3000
 }</pre>
+            <button type="button" class="btn sm copy-btn" data-copy-target="caddy-snippet">Copy</button>
+          </div>
         </div>
 
         <div class="field">
@@ -581,10 +625,12 @@ function render() {
     settings: renderSettings,
   };
 
-  const navItems = [
+  const monitorNav = [
     ["overview", "Overview"],
     ["jobs", "Jobs"],
     ["history", "History"],
+  ];
+  const systemNav = [
     ["keys", "API Keys"],
     ["audit", "Audit Log"],
     ["settings", "Settings"],
@@ -598,7 +644,12 @@ function render() {
           <span>${esc(state.settings?.workspace_name || "monitify")}</span>
         </div>
         <nav class="nav">
-          ${navItems.map(([id, label]) => `
+          <div class="nav-group-label">Monitoring</div>
+          ${monitorNav.map(([id, label]) => `
+            <button type="button" class="nav-btn ${state.page === id ? "active" : ""}" data-nav="${id}">${ICONS[id] || ""}<span>${label}</span></button>
+          `).join("")}
+          <div class="nav-group-label">System</div>
+          ${systemNav.map(([id, label]) => `
             <button type="button" class="nav-btn ${state.page === id ? "active" : ""}" data-nav="${id}">${ICONS[id] || ""}<span>${label}</span></button>
           `).join("")}
         </nav>
@@ -624,23 +675,64 @@ function render() {
 
 function bindAuthEvents() {
   const form = document.getElementById("auth-form");
-  if (!form) return;
+  const emailInput = document.getElementById("email");
+  const passwordInput = document.getElementById("password");
+  const toggleBtn = document.getElementById("toggle-password-btn");
+  if (!form || !emailInput || !passwordInput) return;
+
+  emailInput.addEventListener("input", () => {
+    state.authForm.email = emailInput.value;
+  });
+
+  passwordInput.addEventListener("input", () => {
+    state.authForm.password = passwordInput.value;
+  });
+
+  toggleBtn?.addEventListener("click", () => {
+    state.authForm.showPassword = !state.authForm.showPassword;
+    passwordInput.type = state.authForm.showPassword ? "text" : "password";
+    toggleBtn.textContent = state.authForm.showPassword ? "Hide" : "Show";
+  });
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const email = document.getElementById("email").value.trim();
-    const password = document.getElementById("password").value;
+    const email = emailInput.value.trim();
+    const password = passwordInput.value;
+    state.authForm.email = email;
+    state.authForm.password = password;
+    state.authForm.busy = true;
+    state.authForm.error = "";
+
+    const submitBtn = document.getElementById("auth-submit-btn");
+    const errSlot = document.getElementById("auth-error-slot");
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = state.needsSetup ? "Creating account…" : "Signing in…";
+    }
+    if (errSlot) errSlot.innerHTML = "";
+
     try {
       const endpoint = state.needsSetup ? "/api/v1/auth/setup" : "/api/v1/auth/login";
       const data = await api(endpoint, { method: "POST", body: { email, password } });
       state.user = data.user;
       state.needsSetup = false;
+      state.authForm = { email: "", password: "", showPassword: false, busy: false, error: "" };
       state.notice = null;
       const settingsData = await api("/api/v1/settings");
       state.settings = settingsData.settings;
       if (settingsData.settings?.theme) applyTheme(settingsData.settings.theme);
       await loadPageData("overview");
     } catch (err) {
-      setNotice("error", err.message);
+      state.authForm.busy = false;
+      state.authForm.error = err.message;
+      if (errSlot) {
+        errSlot.innerHTML = `<div class="notice error">${esc(err.message)}</div>`;
+      }
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = state.needsSetup ? "Create account" : "Sign in";
+      }
+      passwordInput.focus();
     }
   });
 }
@@ -662,9 +754,7 @@ function bindAppEvents() {
     try {
       const data = await api("/api/v1/settings", { method: "PATCH", body: { theme: next } });
       state.settings = data.settings;
-    } catch {
-      // Keep local theme even if save fails
-    }
+    } catch {}
   });
 
   document.querySelectorAll("[data-theme-set]").forEach((btn) => {
@@ -684,9 +774,7 @@ function bindAppEvents() {
   document.getElementById("logout-btn")?.addEventListener("click", async () => {
     try {
       await api("/api/v1/auth/logout", { method: "POST" });
-    } catch {
-      // Ignore
-    }
+    } catch {}
     state.user = null;
     state.selectedRun = null;
     render();
@@ -781,6 +869,23 @@ function bindAppEvents() {
         await loadPageData("keys");
       } catch (err) {
         setNotice("error", err.message);
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-copy-target]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const target = document.getElementById(btn.getAttribute("data-copy-target"));
+      if (!target) return;
+      try {
+        await navigator.clipboard.writeText(target.textContent || "");
+        const prev = btn.textContent;
+        btn.textContent = "Copied";
+        setTimeout(() => {
+          btn.textContent = prev;
+        }, 1500);
+      } catch {
+        setNotice("error", "Could not copy to clipboard.");
       }
     });
   });

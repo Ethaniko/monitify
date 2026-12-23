@@ -78,7 +78,6 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
-/* Auth */
 .auth-shell {
   min-height: 100vh;
   display: flex;
@@ -130,7 +129,6 @@ a:focus-visible {
   font-size: 13px;
 }
 
-/* App shell */
 .layout {
   display: grid;
   grid-template-columns: 240px 1fr;
@@ -243,7 +241,6 @@ a:focus-visible {
   font-size: 13px;
 }
 
-/* Stats strip */
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -279,7 +276,6 @@ a:focus-visible {
   color: var(--fail);
 }
 
-/* Cards & Tables */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -352,7 +348,6 @@ tr.clickable:hover td {
   font-size: 13px;
 }
 
-/* Status indicator (signature detail: 6px dot + sentence-case label) */
 .status {
   display: inline-flex;
   align-items: center;
@@ -398,7 +393,6 @@ tr.clickable:hover td {
   border-radius: 4px;
 }
 
-/* Forms & Buttons */
 .field {
   margin-bottom: 16px;
 }
@@ -577,7 +571,6 @@ select:focus {
   margin: 0;
 }
 
-/* Modal */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -666,7 +659,99 @@ select:focus {
   text-decoration: underline;
 }
 
+.nav-group-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 16px 10px 6px;
+}
+
+.nav-group-label:first-child {
+  padding-top: 4px;
+}
+
+.password-wrap {
+  position: relative;
+}
+
+.password-wrap input {
+  padding-right: 60px;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.password-toggle:hover {
+  color: var(--text);
+}
+
+.overview-split {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.host-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.host-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.host-row:last-child {
+  border-bottom: 0;
+}
+
+.code-wrap {
+  position: relative;
+}
+
+.copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.stat-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 900px) {
+  .overview-split {
+    grid-template-columns: 1fr;
+  }
   .layout {
     grid-template-columns: 1fr;
   }

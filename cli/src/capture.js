@@ -31,7 +31,6 @@ export class OutputBuffer {
     }
 
     if (!this.truncated) {
-      // Transition into head+tail mode preserving exact byte split
       const combined = Buffer.concat([...this.headChunks, buf]);
       this.truncated = true;
 

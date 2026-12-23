@@ -18,7 +18,6 @@ function killProcessGroup(child, signal) {
     if (process.platform === "win32") {
       child.kill(signal);
     } else {
-      // Negative PID targets the entire process group (child spawned with detached: true)
       process.kill(-child.pid, signal);
     }
   } catch (err) {
@@ -212,8 +211,6 @@ export async function runCommand({
         return;
       }
 
-      // Give stdout/stderr a short window to flush, then destroy open handles
-      // so backgrounded children holding inherited FDs cannot hang monitify.
       drainTimer = setTimeout(() => {
         finish();
       }, drainMs);

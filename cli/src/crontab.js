@@ -21,10 +21,6 @@ export function shellQuote(str) {
   return `'${String(str).replace(/'/g, `'\\''`)}'`;
 }
 
-/**
- * Split a raw cron command at the first unescaped `%`.
- * Backslash escapes (`\%`, `\\`) are respected so `\%` stays inside the command part.
- */
 export function splitCronPercent(rawCommand) {
   for (let i = 0; i < rawCommand.length; i += 1) {
     const ch = rawCommand[i];
@@ -42,9 +38,6 @@ export function splitCronPercent(rawCommand) {
   return { commandPart: rawCommand, stdinPart: "" };
 }
 
-/**
- * Parse a cron line into { schedule, command } or null if it's not a job line.
- */
 export function parseCronLine(line) {
   const trimmed = line.trim();
   if (!trimmed || trimmed.startsWith("#")) return null;
@@ -60,16 +53,11 @@ export function parseCronLine(line) {
     return { schedule: firstToken, command };
   }
 
-  // Standard 5-field cron schedule: min hour dom mon dow command
   const match = /^(\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+([\s\S]+)$/.exec(trimmed);
   if (!match) return null;
   return { schedule: match[1], command: match[2].trim() };
 }
 
-/**
- * Tokenize just enough of the command prefix to skip inline KEY=VAL assignments
- * and extract a clean job slug from the executable.
- */
 function extractExecutableToken(commandPart) {
   let i = 0;
   const len = commandPart.length;
@@ -166,7 +154,6 @@ export function wrapCrontabContent(
   const output = [];
   let wrappedCount = 0;
 
-  // First pass: reserve slugs already used by wrapped lines
   for (const line of lines) {
     const match = /--job\s+(['"]?)([a-zA-Z0-9_-]+)\1/.exec(line);
     if (match && isAlreadyWrapped(line, scriptPath)) {

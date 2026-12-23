@@ -11,7 +11,6 @@ export async function enqueueRecord(queueDir, record, { maxItems = DEFAULT_MAX_Q
 
   const existing = await listQueuedFiles(queueDir);
   if (existing.length >= maxItems) {
-    // Drop oldest entries to keep disk usage bounded
     const toRemove = existing.slice(0, existing.length - maxItems + 1);
     for (const file of toRemove) {
       await removeQueuedFile(path.join(queueDir, file));
@@ -81,13 +80,11 @@ export async function flushQueue(queueDir, sendFn, { maxBatch = 25, onWarn = nul
         await removeQueuedFile(filePath);
         sent += 1;
       } else if (!outcome.retryable) {
-        // 4xx client error — don't loop forever
         onWarn?.(`Dropped queued run ${record.runId} (HTTP ${outcome.status})`);
         await removeQueuedFile(filePath);
         dropped += 1;
       } else {
         failed += 1;
-        // Stop draining on transient failure so we don't stall cron
         break;
       }
     } catch {

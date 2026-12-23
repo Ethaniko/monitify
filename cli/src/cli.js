@@ -363,7 +363,6 @@ async function handleConnect(args) {
     { configFile: values.config ? path.resolve(values.config) : undefined }
   );
 
-  // No connectivity check until the panel exists.
   process.stdout.write(
     `${s.green("✔ Connected configuration saved")}\n\n` +
       `  ${s.dim("URL")}     ${normalizedUrl}\n` +
@@ -669,9 +668,7 @@ async function handleStatus(args) {
     historySize = stat.size;
     const raw = await fs.readFile(config.localFile, "utf8");
     historyCount = raw.split("\n").filter((l) => l.length > 0).length;
-  } catch {
-    // No history yet
-  }
+  } catch {}
 
   process.stdout.write(
     `${s.bold("monitify status")}\n\n` +

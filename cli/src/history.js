@@ -33,7 +33,6 @@ async function acquireLock(lockFile) {
     } catch (err) {
       if (err?.code !== "EEXIST") throw err;
 
-      // Recover stale lock left behind by a crashed process
       try {
         const stat = await fs.stat(lockFile);
         if (Date.now() - stat.mtimeMs > STALE_LOCK_MS) {
@@ -41,7 +40,6 @@ async function acquireLock(lockFile) {
           continue;
         }
       } catch {
-        // Lock vanished between check and stat; retry immediately
         continue;
       }
 
@@ -67,7 +65,6 @@ function trimLines(rawContent, maxLines, maxBytes) {
   const lines = rawContent.split("\n").filter((line) => line.length > 0);
   let kept = lines.length > maxLines ? lines.slice(lines.length - maxLines) : lines;
 
-  // Enforce byte cap while always keeping at least the newest single entry if possible
   if (kept.length > 1 && Buffer.byteLength(`${kept.join("\n")}\n`, "utf8") > maxBytes) {
     let totalBytes = 0;
     const result = [];
