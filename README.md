@@ -34,7 +34,7 @@ cp .env.example .env
 docker compose up -d --build
 
 # Install CLI
-npm install -g monitify
+curl -fsSL https://raw.githubusercontent.com/Ethaniko/monitify/main/install.sh | sudo sh
 
 # Connect & test
 monitify connect --url http://localhost:3000 --token mk_your_key
